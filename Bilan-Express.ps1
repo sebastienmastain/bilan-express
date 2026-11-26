@@ -29,8 +29,10 @@
     montrer au client tout ce qui a été vérifié.
 
 .NOTES
-    Pactio · Bilan express — v1.1.1 (gratuit)
+    Pactio · Bilan express — v1.1.4 (gratuit)
     Modifications :
+      1.1.4 (26/11/2026) — mention de droits en bas du rapport.
+      1.1.3 (23/11/2026) — version gratuite : sans personnalisation (décision de Seb) ; le réglage « Votre entreprise » de la 1.1.2 est retiré : en-tête Pactio.
       1.1.1 — disque système repéré par la partition de Windows (et non plus supposé être le disque 0).
       1.1 — option -Detaille (annexe « Détail des vérifications ») ; historique de fiabilité de Windows
             (indice de stabilité, plantages et erreurs Windows des 30 derniers jours).
@@ -62,7 +64,7 @@ param(
 # Version gratuite : un seul PC, sans scan du réseau, sans personnalisation du rapport.
 $Mode = 'Complet'; $SansReseau = $true; $Logo = $null; $Prestataire = ''; $Couleur = '#127A70'
 $PactioPack = 'https://pactiofr.gumroad.com/l/pack-tpe'
-$Version = '1.1.1'
+$Version = '1.1.4'
 
 $ErrorActionPreference = 'Continue'
 $Maintenant = Get-Date
@@ -727,7 +729,7 @@ $tabApp
 <section><h2>Ce que nous vous recommandons</h2><table><thead><tr><th>Priorité</th><th>Constat</th><th>Action proposée</th></tr></thead><tbody>$actions</tbody></table></section>
 $annexe
 <footer>Bilan réalisé sur place, en lecture seule : aucune modification n'a été faite sur vos équipements. $(if ($debitMesure) { 'Mesures du débit indicatives, prises au moment du passage.' } elseif ($internet) { 'Débit non mesuré lors de ce passage : la note Internet porte sur la stabilité de la connexion (temps de réponse, pertes).' })$sign<br>Bilan express Pactio, version gratuite limitée à un PC. Tournée de tout le parc, scan du réseau et rapport à vos couleurs : <a href="$PactioPack">Pack TPE</a>.</footer>
-</div></body></html>
+</div><p><small>&copy; 2026 S&eacute;bastien Mastain</small></p></body></html>
 "@
     $chemin = Join-Path $Dossier 'Rapport_Bilan_Sante.html'
     [IO.File]::WriteAllText($chemin, $html, (New-Object Text.UTF8Encoding $true))
