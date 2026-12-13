@@ -21,7 +21,11 @@
     Nom du client, affiché sur le rapport.
 
 .PARAMETER SansDebit
-    Ne mesure pas le débit Internet (gagne environ 30 secondes).
+    Ne teste pas la connexion Internet : aucune connexion réseau n'est faite (ni débit, ni temps de
+    réponse, ni résolution de noms, ni recherche de l'opérateur). La note Internet est « non mesurée ».
+
+.PARAMETER SansReseau
+    Même effet que -SansDebit : aucune connexion réseau n'est faite pendant le bilan.
 
 .PARAMETER Detaille
     Ajoute au rapport une annexe « Détail des vérifications » : chaque contrôle effectué, avec la
@@ -29,8 +33,13 @@
     montrer au client tout ce qui a été vérifié.
 
 .NOTES
-    Pactio · Bilan express — v1.1.4 (gratuit)
+    Pactio · Bilan express — v1.1.5 (gratuit)
     Modifications :
+      1.1.5 (13/12/2026) — correction d'un faux 100/100 en compte standard : un point illisible sans droits
+            d'administrateur (BitLocker, SMBv1, santé des disques, Defender) est « non vérifié (lancez en
+            administrateur) », jamais vert ; tant qu'un point reste non vérifié, ni 100/100 ni « Bon état
+            général », et le résumé dit combien de points n'ont pas pu être vérifiés.
+            -SansReseau et -SansDebit : plus aucune connexion réseau (ipinfo.io, 1.1.1.1, DNS, débit).
       1.1.4 (26/11/2026) — mention de droits en bas du rapport.
       1.1.3 (23/11/2026) — version gratuite : sans personnalisation (décision de Seb) ; le réglage « Votre entreprise » de la 1.1.2 est retiré : en-tête Pactio.
       1.1.1 — disque système repéré par la partition de Windows (et non plus supposé être le disque 0).
@@ -61,10 +70,13 @@ param(
     [string]$Dossier
 )
 
+# -SansReseau ou -SansDebit donné : aucune connexion réseau (lu AVANT que la version gratuite force $SansReseau).
+$SansInternet = [bool]$SansDebit -or ($PSBoundParameters.ContainsKey('SansReseau') -and [bool]$SansReseau)
 # Version gratuite : un seul PC, sans scan du réseau, sans personnalisation du rapport.
 $Mode = 'Complet'; $SansReseau = $true; $Logo = $null; $Prestataire = ''; $Couleur = '#127A70'
 $PactioPack = 'https://pactiofr.gumroad.com/l/pack-tpe'
-$Version = '1.1.4'
+$Version = '1.1.5'
+$TexteNonVerifieAdmin = 'non vérifié (lancez en administrateur)'
 
 $ErrorActionPreference = 'Continue'
 $Maintenant = Get-Date
@@ -93,8 +105,9 @@ function Add-Constat {
 # Valeur vide = donnée inaccessible : « non mesuré », jamais d'erreur.
 $script:Verifs = New-Object System.Collections.Generic.List[object]
 function Add-Verif {
-    param([string]$Theme, [string]$Controle, [string]$Valeur, [string]$Seuil, [string[]]$Sujets = @(), [string]$Resultat)
-    if (-not $Valeur) { $Valeur = '—'; if (-not $Resultat) { $Resultat = 'non mesuré' } }
+    param([string]$Theme, [string]$Controle, [string]$Valeur, [string]$Seuil, [string[]]$Sujets = @(), [string]$Resultat, [switch]$Admin)
+    # -Admin : point illisible sans droits d'administrateur. Sans ces droits : « non vérifié (lancez en administrateur) », jamais vert.
+    if (-not $Valeur) { $Valeur = '—'; if (-not $Resultat) { $Resultat = if ($Admin -and -not $EstAdmin) { $TexteNonVerifieAdmin } else { 'non mesuré' } } }
     if (-not $Resultat) {
         $g = @($script:Constats | Where-Object { $Sujets -contains $_.Sujet } | ForEach-Object { $_.Gravite })
         $Resultat = if ($g -contains 'Critique' -or $g -contains 'Important') { 'à corriger' } elseif ($g.Count) { 'à surveiller' } else { 'OK' }
@@ -227,7 +240,7 @@ function Get-BilanPoste {
             Add-Verif 'Poste' "État du disque « $($d.FriendlyName) »" "$($d.HealthStatus) · $(if ([string]$d.MediaType -and [string]$d.MediaType -ne 'Unspecified') { $d.MediaType } else { 'type non précisé' }) · $([math]::Round($d.Size / 1GB)) Go" $seuilD -Resultat $resD
         }
     } catch { }
-    if (-not $physiques.Count) { Add-Verif 'Poste' 'État des disques' '' 'état « Healthy » ; SSD pour le disque système' }
+    if (-not $physiques.Count) { Add-Verif 'Poste' 'État des disques' '' 'état « Healthy » ; SSD pour le disque système' -Admin }
     $p.DisquesPhysiques = $physiques
 
     # Antivirus
@@ -251,7 +264,7 @@ function Get-BilanPoste {
         if ($mp.AntivirusEnabled -and $mp.AntivirusSignatureAge -gt 7) { Add-Constat 'Sécurité' 'Important' 'Signatures antivirus anciennes' "Les définitions de Microsoft Defender ont $($mp.AntivirusSignatureAge) jours." 'Vérifier les mises à jour Windows / Defender' }
     } catch { }
     Add-Verif 'Sécurité' 'Antivirus' $(if ($av.Count) { ($av | ForEach-Object { "$($_.Nom) ($(if ($_.Actif) { 'actif' } else { 'inactif' }), $(if ($_.AJour) { 'à jour' } else { 'pas à jour' }))" }) -join ' ; ' }) 'au moins un antivirus actif et à jour' 'Antivirus désactivé', 'Antivirus pas à jour'
-    Add-Verif 'Sécurité' 'Microsoft Defender' $(if ($null -ne $p.DefenderSignaturesJours) { "signatures de $($p.DefenderSignaturesJours) jour(s) ; protection en temps réel $(if ($p.DefenderTempsReel) { 'active' } else { 'inactive' })" }) 'signatures de 7 jours au plus (s''il est l''antivirus actif)' 'Signatures antivirus anciennes'
+    Add-Verif 'Sécurité' 'Microsoft Defender' $(if ($null -ne $p.DefenderSignaturesJours) { "signatures de $($p.DefenderSignaturesJours) jour(s) ; protection en temps réel $(if ($p.DefenderTempsReel) { 'active' } else { 'inactive' })" }) 'signatures de 7 jours au plus (s''il est l''antivirus actif)' 'Signatures antivirus anciennes' -Admin
 
     # Pare-feu
     try {
@@ -309,9 +322,9 @@ function Get-BilanPoste {
               if ([string]$bl.ProtectionStatus -ne 'On' -and $os.Caption -notmatch 'Famille|Home') {
                   $grav = if ($cs.PCSystemType -eq 2) { 'Important' } else { 'Conseil' }
                   Add-Constat 'Sécurité' $grav 'Disque non chiffré' 'Le disque n''est pas chiffré (BitLocker) : en cas de vol, toutes les données sont lisibles.' 'Activer BitLocker et sauvegarder la clé de récupération' } } catch { }
-    } else { $p.BitLocker = 'non vérifié (lancer en administrateur)' }
-    Add-Verif 'Sécurité' 'Protocole SMBv1' $(if ($null -ne $p.SMB1) { if ($p.SMB1) { 'actif' } else { 'désactivé' } }) 'désactivé' 'Protocole SMBv1 actif'
-    Add-Verif 'Sécurité' 'Chiffrement du disque (BitLocker)' $(if ($EstAdmin -and $p.BitLocker) { if ($p.BitLocker -eq 'On') { 'actif' } else { 'inactif' } }) 'actif (éditions Pro et Entreprise)' 'Disque non chiffré'
+    } else { $p.BitLocker = $TexteNonVerifieAdmin }
+    Add-Verif 'Sécurité' 'Protocole SMBv1' $(if ($null -ne $p.SMB1) { if ($p.SMB1) { 'actif' } else { 'désactivé' } }) 'désactivé' 'Protocole SMBv1 actif' -Admin
+    Add-Verif 'Sécurité' 'Chiffrement du disque (BitLocker)' $(if ($EstAdmin -and $p.BitLocker) { if ($p.BitLocker -eq 'On') { 'actif' } else { 'inactif' } }) 'actif (éditions Pro et Entreprise)' 'Disque non chiffré' -Admin
 
     # Batterie
     try {
@@ -423,6 +436,8 @@ function Measure-Latence {
 }
 
 function Get-BilanInternet {
+    # -SansReseau / -SansDebit : coupé à la source, aucune connexion (ni ipinfo.io, ni ping, ni DNS, ni débit).
+    if ($SansInternet) { return $null }
     $net = [ordered]@{}
     try {
         $info = Invoke-RestMethod -Uri 'https://ipinfo.io/json' -TimeoutSec 8 -UseBasicParsing
@@ -527,9 +542,10 @@ $PoidsSimple  = [ordered]@{ 'Postes' = 30; 'Sécurité' = 35; 'Réseau' = 15; 'I
 $PoidsDomaine = [ordered]@{ 'Postes' = 25; 'Sécurité' = 30; 'Serveur' = 25; 'Réseau' = 10; 'Internet' = 10 }
 $Poids = $PoidsSimple
 $NonMesures = @()
+$NonVerifies = @()
 
 function Get-Notes {
-    param($Constats)
+    param($Constats, $NonVerifies = @())
     if (@($Constats | Where-Object { $_.Domaine -eq 'Serveur' }).Count -gt 0 -or $script:AvecDomaine) { $script:Poids = $PoidsDomaine } else { $script:Poids = $PoidsSimple }
     $notes = [ordered]@{}
     foreach ($d in $Poids.Keys) {
@@ -549,6 +565,10 @@ function Get-Notes {
     # Un point critique empêche une note « bonne » : le client doit le voir.
     $nbCritiques = @($Constats | Where-Object { $_.Gravite -eq 'Critique' }).Count
     if ($nbCritiques -gt 0) { $notes['Global'] = [math]::Min($notes['Global'], 74 - 5 * [math]::Min(3, $nbCritiques - 1)) }
+    # Un point non vérifié empêche le 100/100 (thème et note globale) : jamais de faux 100.
+    $nv = @($NonVerifies | Where-Object { $_ })
+    foreach ($d in @($Poids.Keys)) { if ($null -ne $notes[$d] -and @($nv | Where-Object { $_.Domaine -eq $d }).Count) { $notes[$d] = [math]::Min($notes[$d], 99) } }
+    if ($nv.Count) { $notes['Global'] = [math]::Min($notes['Global'], 99) }
     return $notes
 }
 #endregion
@@ -564,7 +584,8 @@ function New-RapportBilan {
     $reseau = $null; $internet = $null; $wifi = $null; $constatsSite = @(); $verifsSite = @()
     $f = Join-Path $Dossier 'Site.json'
     if (Test-Path $f) { $site = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; $reseau = $site.Reseau; $internet = $site.Internet; $wifi = $site.Wifi; $constatsSite = @($site.Constats); $verifsSite = @($site.Verifications) }
-    $script:NonMesures = if (Test-Path $f) { @() } else { @('Réseau', 'Internet') }
+    # @() autour : un « if » qui rend @() donne $null, et « += » collerait alors les textes bout à bout.
+    $script:NonMesures = @(if (Test-Path $f) { } else { 'Réseau', 'Internet' })
     # Bilan lancé avec -SansReseau : pas de note Réseau, jamais de faux 100.
     if ((Test-Path $f) -and -not $reseau) { $script:NonMesures += 'Réseau' }
     # Aucun PC (hors serveurs) analysé : la note Postes n'a pas de sens, jamais de faux 100.
@@ -575,20 +596,42 @@ function New-RapportBilan {
     if (Test-Path $fd) { $domaine = Get-Content $fd -Raw -Encoding UTF8 | ConvertFrom-Json; $constatsDomaine = @($domaine.Constats); $script:AvecDomaine = $true } else { $script:AvecDomaine = $false }
     $tous = @($constatsSite) + @($constatsDomaine) + @($postes | ForEach-Object { $_.Constats })
     $tous = @($tous | Where-Object { $_ })
-    $notes = Get-Notes $tous
+    # Internet non testé (-SansReseau / -SansDebit) : pas de note Internet, jamais de faux 100.
+    if (-not $internet -and $script:NonMesures -notcontains 'Internet') { $script:NonMesures = @($script:NonMesures) + 'Internet' }
+    # Points non vérifiés : illisibles sans droits d'administrateur, non testés à la demande, ou point de sécurité non mesuré.
+    $themeDomaine = @{ 'Poste' = 'Postes'; 'Sécurité' = 'Sécurité'; 'Internet et Wi-Fi' = 'Internet' }
+    $nonVerifies = @(@($postes | ForEach-Object { $_.Verifications }) + @($verifsSite) | Where-Object { $_ -and ([string]$_.Resultat -like 'non vérifié*' -or ($_.Theme -eq 'Sécurité' -and [string]$_.Resultat -eq 'non mesuré')) } |
+        ForEach-Object { [pscustomobject]@{ Domaine = $themeDomaine[[string]$_.Theme]; Controle = [string]$_.Controle; Resultat = [string]$_.Resultat } })
+    $script:NonVerifies = $nonVerifies
+    $notes = Get-Notes $tous $nonVerifies
 
     function Couleur-Note([int]$n) { if ($n -ge 80) { $Couleur } elseif ($n -ge 60) { '#E0A030' } else { '#C8553D' } }
-    function Anneau($n, [int]$taille, [string]$titre, [string]$note = '') {
+    function Anneau($n, [int]$taille, [string]$titre, [string]$note = '', [int]$nbNonVerif = 0) {
+        # Thème avec un point non vérifié : jamais vert, et on le dit sous l'anneau.
+        if ($nbNonVerif -gt 0 -and $null -ne $n) { $note = (@($note, "$nbNonVerif point(s) non vérifié(s)") | Where-Object { $_ }) -join ' · ' }
         if ($null -eq $n) { return "<div class=""g""><svg viewBox=""0 0 130 130"" style=""width:${taille}px;height:${taille}px""><circle cx=""65"" cy=""65"" r=""52"" fill=""none"" stroke=""#E8ECEC"" stroke-width=""12""/><text x=""65"" y=""74"" text-anchor=""middle"" class=""pc"">—</text></svg><b>$(Enc $titre)</b><span class=""muted"">non mesuré</span></div>" }
         $n = [int]$n
         $r = 52; $c = 2 * [math]::PI * $r; $plein = [math]::Round($c * $n / 100, 1).ToString([Globalization.CultureInfo]::InvariantCulture)
-        "<div class=""g""><svg viewBox=""0 0 130 130"" style=""width:${taille}px;height:${taille}px""><circle cx=""65"" cy=""65"" r=""$r"" fill=""none"" stroke=""#E8ECEC"" stroke-width=""12""/><circle cx=""65"" cy=""65"" r=""$r"" fill=""none"" stroke=""$(Couleur-Note $n)"" stroke-width=""12"" stroke-linecap=""round"" stroke-dasharray=""$plein 999"" transform=""rotate(-90 65 65)""/><text x=""65"" y=""74"" text-anchor=""middle"" class=""pc"">$n</text></svg><b>$(Enc $titre)</b>$(if ($note) { '<span class=''muted''>' + (Enc $note) + '</span>' })</div>"
+        "<div class=""g""><svg viewBox=""0 0 130 130"" style=""width:${taille}px;height:${taille}px""><circle cx=""65"" cy=""65"" r=""$r"" fill=""none"" stroke=""#E8ECEC"" stroke-width=""12""/><circle cx=""65"" cy=""65"" r=""$r"" fill=""none"" stroke=""$(if ($nbNonVerif -gt 0 -and $n -ge 60) { '#E0A030' } else { Couleur-Note $n })"" stroke-width=""12"" stroke-linecap=""round"" stroke-dasharray=""$plein 999"" transform=""rotate(-90 65 65)""/><text x=""65"" y=""74"" text-anchor=""middle"" class=""pc"">$n</text></svg><b>$(Enc $titre)</b>$(if ($note) { '<span class=''muted''>' + (Enc $note) + '</span>' })</div>"
     }
-    $niveau = if ($notes.Global -ge 80) { 'Bon état général' } elseif ($notes.Global -ge 60) { 'Des points à corriger' } else { 'Situation à risque' }
+    $nbNV = @($nonVerifies).Count
+    # « Bon état général » seulement si tout a été vérifié.
+    $niveau = if ($notes.Global -ge 80 -and $nbNV) { 'Bilan incomplet' } elseif ($notes.Global -ge 80) { 'Bon état général' } elseif ($notes.Global -ge 60) { 'Des points à corriger' } else { 'Situation à risque' }
+    $nvAdmin = @($nonVerifies | Where-Object { $_.Resultat -eq $TexteNonVerifieAdmin })
+    $nvOption = @($nonVerifies | Where-Object { $_.Resultat -like '*option*' })
+    $nvAutres = @($nonVerifies | Where-Object { $_.Resultat -ne $TexteNonVerifieAdmin -and $_.Resultat -notlike '*option*' })
+    $phraseNV = ''
+    if ($nbNV) {
+        $parts = @()
+        if ($nvAdmin.Count) { $parts += "$(($nvAdmin | ForEach-Object { $_.Controle }) -join ', ') : lancez le bilan en administrateur" }
+        if ($nvOption.Count) { $parts += 'connexion Internet non testée (option -SansReseau ou -SansDebit)' }
+        if ($nvAutres.Count) { $parts += "$(($nvAutres | ForEach-Object { $_.Controle }) -join ', ') : illisible sur ce poste" }
+        $phraseNV = "<br><b style=""color:#8A5A00"">$nbNV point(s) n'ont pas pu être vérifiés ($(Enc ($parts -join ' ; '))) : la note ne peut pas atteindre 100/100 tant qu'ils ne sont pas vérifiés.</b>"
+    }
     function Nb($v) { ([double]$v).ToString('0.#', $fr) }
     # Débit non mesuré (-SansDebit) : la note Internet ne repose que sur la latence et les pertes, on le dit.
     $debitMesure = [bool]($internet -and ($internet.DebitDescendantMbps -or $internet.DebitMontantMbps))
-    $anneaux = ''; foreach ($d in $script:Poids.Keys) { $anneaux += Anneau $notes[$d] 96 $(if ($d -eq 'Serveur') { 'Serveur & domaine' } else { $d }) $(if ($d -eq 'Internet' -and $internet -and -not $debitMesure) { 'débit non mesuré' } else { '' }) }
+    $anneaux = ''; foreach ($d in $script:Poids.Keys) { $anneaux += Anneau $notes[$d] 96 $(if ($d -eq 'Serveur') { 'Serveur & domaine' } else { $d }) $(if ($d -eq 'Internet' -and $internet -and -not $debitMesure) { 'débit non mesuré' } else { '' }) $(@($nonVerifies | Where-Object { $_.Domaine -eq $d }).Count) }
 
     # Tuiles Internet
     $tuiles = ''
@@ -618,7 +661,7 @@ function New-RapportBilan {
         $lignes = ''
         foreach ($p in $postes) {
             $cp = @($p.Constats | Where-Object { $_ })
-            $etat = if (@($cp | Where-Object { $_.Gravite -eq 'Critique' }).Count) { '<span class="b r">À traiter</span>' } elseif (@($cp | Where-Object { $_.Gravite -eq 'Important' }).Count) { '<span class="b o">À surveiller</span>' } else { '<span class="b v">Bon état</span>' }
+            $etat = if (@($cp | Where-Object { $_.Gravite -eq 'Critique' }).Count) { '<span class="b r">À traiter</span>' } elseif (@($cp | Where-Object { $_.Gravite -eq 'Important' }).Count) { '<span class="b o">À surveiller</span>' } elseif (@($nonVerifies | Where-Object { $_.Domaine -in 'Postes', 'Sécurité' }).Count) { '<span class="b g">Non vérifié en partie</span>' } else { '<span class="b v">Bon état</span>' }
             $age = if ($p.AgeAns) { "$(Nb $p.AgeAns) ans" } else { '—' }
             $lignes += "<tr><td><b>$(Enc $p.Nom)</b><br><span class=""muted"">$(Enc ($p.Fabricant + ' ' + $p.Modele))</span></td><td>$(Enc $p.Windows)</td><td class=""n"">$($p.MemoireGo) Go</td><td class=""n"">$age</td><td>$etat</td></tr>"
         }
@@ -660,6 +703,13 @@ function New-RapportBilan {
         $noms = @($g.Group | ForEach-Object { [string]$_.Appareil } | Where-Object { $_ -and $_ -ne 'Domaine' } | Select-Object -Unique)
         $qui = if ($noms.Count -gt 1) { "<span class=""muted""> · $($noms.Count) appareils : $(Enc ($noms -join ', '))</span>" } elseif ($noms.Count -eq 1) { "<span class=""muted""> · $(Enc $noms[0])</span>" } else { '' }
         $actions += "<tr><td><span class=""b $cls"">$($c0.Gravite)</span></td><td><b>$(Enc $c0.Sujet)</b>$qui<br><span class=""muted"">$(Enc $c0.Constat)</span></td><td>$(Enc $c0.Action)</td></tr>"
+    }
+    # Points non vérifiés : visibles sur la page du client, pas seulement dans l'annexe.
+    foreach ($v in $nonVerifies) {
+        $quoi = if ($v.Resultat -eq $TexteNonVerifieAdmin) { @('Ce point ne peut pas être lu sans droits d''administrateur : il n''a pas été vérifié.', 'Relancer le bilan en administrateur (clic droit > Exécuter en tant qu''administrateur)') }
+                elseif ($v.Resultat -like '*option*') { @('Connexion Internet non testée à votre demande (option -SansReseau ou -SansDebit) : aucune connexion n''a été faite.', 'Relancer le bilan sans cette option pour tester la connexion') }
+                else { @('Ce point n''a pas pu être lu sur ce poste : il n''a pas été vérifié.', 'Vérifier ce point à la main') }
+        $actions += "<tr><td><span class=""b g"">Non vérifié</span></td><td><b>$(Enc $v.Controle)</b><br><span class=""muted"">$(Enc $quoi[0])</span></td><td>$(Enc $quoi[1])</td></tr>"
     }
     if (-not $actions) { $actions = '<tr><td colspan="3"><b>Aucun point d''attention : votre informatique est en bon état.</b></td></tr>' }
 
@@ -720,7 +770,7 @@ footer{color:var(--muted);font-size:12px;border-top:1px solid var(--line);paddin
 @media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0}section,tr{break-inside:avoid}}
 </style></head><body><div class="page">
 <header><div><h1>Bilan de santé de votre informatique</h1><div class="sub">$(Enc $Client) · $($Maintenant.ToString('d MMMM yyyy', $fr))</div></div>$logoHtml</header>
-<div class="hero">$(Anneau $notes.Global 150 'Note globale')<div class="txt"><b>$niveau</b><span class="muted">$($postes.Count) ordinateur(s) analysé(s)$(if ($reseau) { ', ' + @($reseau.Appareils).Count + ' appareils sur le réseau' }). $(@($tous | Where-Object { $_.Gravite -eq 'Critique' }).Count) point(s) critique(s), $(@($tous | Where-Object { $_.Gravite -eq 'Important' }).Count) important(s).</span></div></div>
+<div class="hero">$(Anneau $notes.Global 150 'Note globale' '' $nbNV)<div class="txt"><b>$niveau</b><span class="muted">$($postes.Count) ordinateur(s) analysé(s)$(if ($reseau) { ', ' + @($reseau.Appareils).Count + ' appareils sur le réseau' }). $(@($tous | Where-Object { $_.Gravite -eq 'Critique' }).Count) point(s) critique(s), $(@($tous | Where-Object { $_.Gravite -eq 'Important' }).Count) important(s).</span>$phraseNV</div></div>
 <div class="notes">$anneaux</div>
 $tuiles
 $tabDomaine
@@ -728,7 +778,7 @@ $tabPostes
 $tabApp
 <section><h2>Ce que nous vous recommandons</h2><table><thead><tr><th>Priorité</th><th>Constat</th><th>Action proposée</th></tr></thead><tbody>$actions</tbody></table></section>
 $annexe
-<footer>Bilan réalisé sur place, en lecture seule : aucune modification n'a été faite sur vos équipements. $(if ($debitMesure) { 'Mesures du débit indicatives, prises au moment du passage.' } elseif ($internet) { 'Débit non mesuré lors de ce passage : la note Internet porte sur la stabilité de la connexion (temps de réponse, pertes).' })$sign<br>Bilan express Pactio, version gratuite limitée à un PC. Tournée de tout le parc, scan du réseau et rapport à vos couleurs : <a href="$PactioPack">Pack TPE</a>.</footer>
+<footer>Bilan réalisé sur place, en lecture seule : aucune modification n'a été faite sur vos équipements. $(if ($debitMesure) { 'Mesures du débit indicatives, prises au moment du passage.' } elseif ($internet) { 'Débit non mesuré lors de ce passage : la note Internet porte sur la stabilité de la connexion (temps de réponse, pertes).' } elseif ($SansInternet) { 'Connexion Internet non testée à la demande du technicien : aucune connexion réseau n''a été faite pendant le bilan.' })$sign<br>Bilan express Pactio, version gratuite limitée à un PC. Tournée de tout le parc, scan du réseau et rapport à vos couleurs : <a href="$PactioPack">Pack TPE</a>.</footer>
 </div><p><small>&copy; 2026 S&eacute;bastien Mastain</small></p></body></html>
 "@
     $chemin = Join-Path $Dossier 'Rapport_Bilan_Sante.html'
@@ -746,7 +796,8 @@ function Save-Json($Objet, [string]$Chemin) {
 function Start-Bilan {
     Write-Host ""
     Write-Host "===== Pactio · Bilan express v$Version (gratuit) — $Client =====" -ForegroundColor Green
-    if (-not $EstAdmin -and $Mode -ne 'Rapport') { Write-Host "  (Lancé sans droits administrateur : BitLocker, SMBv1 et santé des disques ne seront pas tous vérifiés.)" -ForegroundColor DarkYellow }
+    if (-not $EstAdmin -and $Mode -ne 'Rapport') { Write-Host "  (Lancé sans droits administrateur : BitLocker, SMBv1 et santé des disques ne seront pas tous vérifiés ; ils seront notés « non vérifié » et la note ne pourra pas atteindre 100/100.)" -ForegroundColor DarkYellow }
+    if ($SansInternet) { Write-Host "  (Option -SansReseau ou -SansDebit : aucune connexion réseau pendant le bilan ; Internet non testé.)" -ForegroundColor DarkYellow }
 
     if ($Mode -in 'Complet', 'Poste') {
         Etape "Analyse de ce poste ($env:COMPUTERNAME)…"
@@ -758,7 +809,11 @@ function Start-Bilan {
         $site = [ordered]@{ Date = $Maintenant.ToString('s'); DepuisPoste = $env:COMPUTERNAME }
         Etape 'Wi-Fi…'; $site.Wifi = Get-BilanWifi
         if (-not $SansReseau) { $site.Reseau = Get-BilanReseau }
-        Etape 'Connexion Internet…'; $site.Internet = Get-BilanInternet
+        if ($SansInternet) {
+            Etape 'Connexion Internet : non testée (option -SansReseau ou -SansDebit), aucune connexion réseau.'
+            $site.Internet = $null
+            Add-Verif 'Internet et Wi-Fi' 'Connexion Internet' 'non testée (option -SansReseau ou -SansDebit)' 'Internet joignable, stable, débit suffisant' -Resultat 'non vérifié (option -SansReseau ou -SansDebit)'
+        } else { Etape 'Connexion Internet…'; $site.Internet = Get-BilanInternet }
         $site.Constats = $script:Constats.ToArray()
         $site.Verifications = $script:Verifs.ToArray()
         Save-Json ([pscustomobject]$site) (Join-Path $Dossier 'Site.json')
@@ -768,6 +823,12 @@ function Start-Bilan {
     Write-Host ""
     Write-Host ("  Note globale : {0}/100" -f $r.Notes.Global) -ForegroundColor $(if ($r.Notes.Global -ge 80) { 'Green' } elseif ($r.Notes.Global -ge 60) { 'Yellow' } else { 'Red' })
     foreach ($d in $script:Poids.Keys) { if ($null -eq $r.Notes[$d]) { Write-Host ("    {0,-10}   — (non mesuré)" -f $d) -ForegroundColor DarkGray } else { Write-Host ("    {0,-10} {1,3}/100" -f $d, $r.Notes[$d]) } }
+    $nv = @($script:NonVerifies | Where-Object { $_ })
+    if ($nv.Count) {
+        Write-Host ""
+        Write-Host ("  Points non vérifiés : {0} (la note ne peut pas atteindre 100/100)" -f $nv.Count) -ForegroundColor Yellow
+        foreach ($v in $nv) { Write-Host ("    - {0} : {1}" -f $v.Controle, $v.Resultat) -ForegroundColor Yellow }
+    }
     Write-Host ""
     foreach ($g in ($r.Constats | Group-Object Gravite)) { Write-Host ("  {0,-10} {1}" -f $g.Name, $g.Count) }
     Write-Host ""

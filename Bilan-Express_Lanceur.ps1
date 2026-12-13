@@ -3,6 +3,8 @@
     Lancé par « Lancer le bilan.cmd ». Ouvre une fenêtre avec les options, puis lance
     Bilan-Express.ps1 (même dossier) dans une fenêtre visible et ouvre le rapport à la fin.
     v1.1.2 (02/11/2026) : plus de fenêtre cachée ni de commande encodée (faux positif Defender).
+    v1.1.5 (13/12/2026) : case « Hors ligne (aucune connexion Internet) » (même option -SansDebit, qui coupe
+    désormais toute connexion réseau du bilan).
     Rien n'est modifié sur le PC : le blocage des scripts n'est levé que pour ce lancement.
 #>
 # ==============================================================================
@@ -100,7 +102,7 @@ function New-Case([string]$Texte, [string]$Aide, [int]$Y, [bool]$Coche) {
 
 $cAdmin    = New-Case 'Lancer en administrateur (recommandé)' 'Bilan plus complet : BitLocker, SMBv1, santé des disques' 150 $true
 $cDetaille = New-Case 'Rapport détaillé' 'Ajoute la liste de tous les contrôles, même ceux qui sont OK' 204 $false
-$cDebit    = New-Case 'Ne pas mesurer le débit Internet' 'Environ 30 secondes de gagnées' 258 $false
+$cDebit    = New-Case 'Hors ligne (aucune connexion Internet)' 'Le bilan ne contacte aucun site : ni débit, ni adresse publique.' 258 $false
 
 $btnLancer = New-Object System.Windows.Forms.Button
 $btnLancer.Text      = 'Lancer le bilan'

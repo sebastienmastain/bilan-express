@@ -1,5 +1,8 @@
 # Bilan express — le bilan de santé d'un PC Windows en 2 minutes
 
+**Nouveautés 1.1.5 : correction d'un faux 100/100 en compte standard — mettez à jour.**
+Mode hors ligne : la case « Hors ligne (aucune connexion Internet) » du lanceur (option `-SansDebit`) fait le bilan sans contacter aucun site.
+
 ![Aperçu du rapport](apercu.jpg)
 
 Script PowerShell **gratuit**, en français, pour les informaticiens qui interviennent chez des TPE.
@@ -20,7 +23,7 @@ Il analyse un PC Windows et produit un **rapport noté sur 100**, lisible par le
 1. Bouton vert **Code** > **Download ZIP**, puis clic droit sur le ZIP > **Extraire tout…**
 2. Dans le dossier extrait, double-cliquez sur **Lancer le bilan**.  
    Si Windows affiche « Windows a protégé votre ordinateur » (le fichier vient d'Internet) : **Informations complémentaires** > **Exécuter quand même**.
-3. Une fenêtre s'ouvre : nom du client, cases à cocher (administrateur, rapport détaillé, sans mesure du débit), bouton **Lancer le bilan**.
+3. Une fenêtre s'ouvre : nom du client, cases à cocher (administrateur, rapport détaillé, hors ligne), bouton **Lancer le bilan**.
 4. Le rapport s'ouvre tout seul à la fin (Ctrl+P pour en faire un PDF).
 
 Le blocage des scripts de Windows n'est levé que pour ce lancement : rien n'est modifié sur le PC.
@@ -56,7 +59,9 @@ Installé ainsi, le rapport s'enregistre sur le Bureau.
 Options :
 
 - `-Detaille` ajoute au rapport une annexe **« Détail des vérifications »** : chaque contrôle effectué, la valeur relevée, le seuil appliqué et le résultat (OK, à surveiller, à corriger), y compris tout ce qui est en ordre. C'est la preuve, pour le client, de ce qui a été vérifié. Avec cette option, l'annexe liste aussi les 5 derniers plantages de l'historique de fiabilité (date, programme, type).
-- `-SansDebit` ne mesure pas le débit (30 secondes de gagnées).
+- `-SansDebit` ou `-SansReseau` : **aucune connexion réseau** pendant le bilan (ni débit, ni temps de réponse, ni résolution de noms, ni recherche de l'opérateur). La note Internet est alors « non mesurée ».
+
+Sans droits d'administrateur, BitLocker, SMBv1 et la santé des disques ne peuvent pas toujours être lus : ils sont notés **« non vérifié (lancez en administrateur) »**, le rapport dit combien de points n'ont pas pu être vérifiés, et la note ne peut pas atteindre 100/100 tant qu'il en reste.
 
 ```powershell
 .\Bilan-Express.ps1 -Client "Boulangerie Martin" -Detaille
@@ -83,6 +88,8 @@ Gratuit, usage libre y compris chez vos clients. Revente et redistribution inter
 Pactio est un nom commercial de Sébastien Mastain EI, administrateur systèmes et réseaux depuis 27 ans (Isère).
 
 ## Historique
+
+- **1.1.5 (13/12/2026)** : correction d'un faux 100/100 en compte standard. Un point illisible sans droits d'administrateur (BitLocker, SMBv1, santé des disques) est désormais « non vérifié (lancez en administrateur) », jamais en vert ; tant qu'un point n'est pas vérifié, ni 100/100 ni « Bon état général », et la page de synthèse dit combien de points n'ont pas pu être vérifiés. Avec `-SansReseau` ou `-SansDebit`, plus aucune connexion réseau. Lanceur : case « Hors ligne (aucune connexion Internet) ». Guide `Bilan-Express_Demarrage.pdf` mis à jour (option hors ligne).
 
 - **19/11/2026** : mention de copyright dans les fichiers et ajout de `LICENCE.txt` (aucun changement du bilan).
 - **Lanceur 1.1.2 (02/11/2026)** : le lanceur ouvre désormais le bilan dans une fenêtre PowerShell visible, sans commande encodée. L'ancienne version pouvait être signalée à tort par Windows Defender (faux positif). Merci à NINJAMC sur r/Sysadmin_Fr pour le signalement.
