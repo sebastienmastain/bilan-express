@@ -1,6 +1,6 @@
 # Bilan express — le bilan de santé d'un PC Windows en 2 minutes
 
-**Nouveautés 1.1.5 : correction d'un faux 100/100 en compte standard — mettez à jour.**
+**Nouveautés 1.1.6 : un poste sans Wi-Fi ne fait plus échouer le bilan (code 0), utile avec un RMM ou une tâche planifiée.**
 Mode hors ligne : la case « Hors ligne (aucune connexion Internet) » du lanceur (option `-SansDebit`) fait le bilan sans contacter aucun site.
 
 ![Aperçu du rapport](apercu.jpg)
@@ -89,6 +89,8 @@ Pactio est un nom commercial de Sébastien Mastain EI, administrateur systèmes 
 
 ## Historique
 
+- **1.1.6 (18/12/2026)** : poste sans carte sans fil (ou sans service Wi-Fi) : le bilan finissait avec le code de sortie 1, et un outil qui le lance (RMM, tâche planifiée) croyait à un échec. Maintenant : code 0, et la ligne Wi-Fi dit « pas de carte sans fil » (sans objet).
+- **1.1.5c (16/12/2026)** : « Lancer le bilan.cmd » appelle PowerShell par son chemin complet (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`), aucun script de bilan modifié.
 - **1.1.5 (13/12/2026)** : correction d'un faux 100/100 en compte standard. Un point illisible sans droits d'administrateur (BitLocker, SMBv1, santé des disques) est désormais « non vérifié (lancez en administrateur) », jamais en vert ; tant qu'un point n'est pas vérifié, ni 100/100 ni « Bon état général », et la page de synthèse dit combien de points n'ont pas pu être vérifiés. Avec `-SansReseau` ou `-SansDebit`, plus aucune connexion réseau. Lanceur : case « Hors ligne (aucune connexion Internet) ». Guide `Bilan-Express_Demarrage.pdf` mis à jour (option hors ligne).
 
 - **19/11/2026** : mention de copyright dans les fichiers et ajout de `LICENCE.txt` (aucun changement du bilan).

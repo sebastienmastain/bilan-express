@@ -33,8 +33,10 @@
     montrer au client tout ce qui a été vérifié.
 
 .NOTES
-    Pactio · Bilan express — v1.1.5 (gratuit)
+    Pactio · Bilan express — v1.1.6 (gratuit)
     Modifications :
+      1.1.6 (18/12/2026) — poste sans carte Wi-Fi (ou sans service Wi-Fi) : le bilan finissait avec le code de sortie 1
+            (celui de netsh) et disait « poste non connecté en Wi-Fi ». Maintenant : code 0 et « pas de carte sans fil ».
       1.1.5 (13/12/2026) — correction d'un faux 100/100 en compte standard : un point illisible sans droits
             d'administrateur (BitLocker, SMBv1, santé des disques, Defender) est « non vérifié (lancez en
             administrateur) », jamais vert ; tant qu'un point reste non vérifié, ni 100/100 ni « Bon état
@@ -75,7 +77,7 @@ $SansInternet = [bool]$SansDebit -or ($PSBoundParameters.ContainsKey('SansReseau
 # Version gratuite : un seul PC, sans scan du réseau, sans personnalisation du rapport.
 $Mode = 'Complet'; $SansReseau = $true; $Logo = $null; $Prestataire = ''; $Couleur = '#127A70'
 $PactioPack = 'https://pactiofr.gumroad.com/l/pack-tpe'
-$Version = '1.1.5'
+$Version = '1.1.6'
 $TexteNonVerifieAdmin = 'non vérifié (lancez en administrateur)'
 
 $ErrorActionPreference = 'Continue'
@@ -505,8 +507,11 @@ function Get-BilanWifi {
     $encAvant = [Console]::OutputEncoding
     try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
     $sortie = & netsh.exe wlan show interfaces 2>$null
+    # 1.1.6 : sans carte sans fil (ou sans service Wi-Fi), netsh répond par une phrase d'erreur et le code 1 ; ce code ne doit pas
+    # devenir celui du bilan (un outil qui le lance croirait à un échec).
+    $codeNetsh = $LASTEXITCODE; $global:LASTEXITCODE = 0
     try { [Console]::OutputEncoding = $encAvant } catch { }
-    if (-not $sortie) { Add-Verif 'Internet et Wi-Fi' 'Wi-Fi' 'pas de carte Wi-Fi active' 'signal, sécurité et bande, si le poste est en Wi-Fi' -Resultat 'sans objet'; return [pscustomobject]$w }
+    if ($codeNetsh -ne 0 -or -not $sortie) { Add-Verif 'Internet et Wi-Fi' 'Wi-Fi' 'pas de carte sans fil' 'signal, sécurité et bande, si le poste est en Wi-Fi' -Resultat 'sans objet'; return [pscustomobject]$w }
     foreach ($brut in $sortie) {
         $ligne = ([string]$brut).Replace([string][char]0x00A0, ' ').Replace([string][char]0x202F, ' ').Replace('┬á', ' ')
         if ($ligne -notmatch '^\s+([^:]+?)\s*:\s*(.+)$') { continue }
